@@ -9,12 +9,15 @@ $exe = if ($IsWindows) { 'Tanks.exe' } else { 'Tanks.x86_64' }; $temp = [IO.Path
 # A machine without a graphics card draws a picture or two a second, so everything takes its time.
 $few = if ($IsWindows) { @('--resolution', '640x360') } else { @('--audio-driver', 'Dummy') }
 function Say($text) { $line = '{0,6:0.0} s  {1}' -f $clock.Elapsed.TotalSeconds, $text; Write-Host $line; Add-Content "$Out/summary.txt" $line }
-function Check($good, $what) { if ($good) { Say "OK     $what" } else { $script:wrong++; Say "WRONG  $what" } }
+function Check($good, $what) { if ($good) { Say "OK     $what" } else { $script:wrong++; Say "WRONG  $what"; if ($script:wrong -ge 3) { throw 'Too much is wrong.' } } }
 function Games { @(Get-Process Tanks* -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($script:at) }) }
 function Await($what, $seconds = 90) { for ($i = 0; $i -lt $seconds * 5; $i++) { if (& $what) { return $true }; Start-Sleep -Milliseconds 200 }; $false }
 function Log { if (Test-Path "$script:at/log.txt") { "$(Get-Content -Raw "$script:at/log.txt")" } else { '' } }
 function Logged($text, $times = 1, $seconds = 120) { Await { [regex]::Matches((Log), $text).Count -ge $times } $seconds }
-function Open-Game { Start-Process "$script:at/$exe" $few -WorkingDirectory $script:at }
+# Not with Start-Process: for a file with the mark of a download that asks "Run anyway?" and waits, as Windows does with a
+# friend the first time.
+function Run($file, $options) { $i = [Diagnostics.ProcessStartInfo]::new($file); $options | ForEach-Object { $i.ArgumentList.Add($_) }; $i.WorkingDirectory = $script:at; $i.UseShellExecute = $false; [Diagnostics.Process]::Start($i) }
+function Open-Game { $null = Run "$script:at/$exe" $few; Say '       (opened)' }
 function Close-Game {
     foreach ($g in Games) { if ($IsWindows) { $null = $g.CloseMainWindow() } else { $g.Kill() } }
     if (-not (Await { (Games).Count -eq 0 } 60)) { Say 'It did not close, so it is ended.'; Games | Stop-Process -Force; Start-Sleep 2 }
@@ -42,12 +45,10 @@ try {
         try { Set-MpPreference -DisableRealtimeMonitoring $false; Remove-MpPreference -ExclusionPath 'C:\', 'D:\' -ErrorAction SilentlyContinue; Start-Sleep 5 } catch { Say "Defender: $_" }
         $d = Get-MpComputerStatus; Say "Defender: on $($d.AntivirusEnabled), watches files $($d.RealTimeProtectionEnabled), leaves out '$((Get-MpPreference).ExclusionPath -join ', ')'"
         Say "$((Get-CimInstance Win32_OperatingSystem).Caption) $([Environment]::OSVersion.Version)"
-        # What a friend does once with "More info" and "Run anyway".
-        Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer' SmartScreenEnabled 'Off'
     }
 
-    Serve 'site'
-    Unpack 'update' $true; $old = State
+    Serve 'site'; Say '       (server)'
+    Unpack 'update' $true; $old = State; Say '       (unpacked)'
     Open-Game
     Check (Logged 'waits until the game closes' 1 240) 'the new build is found and fetched'
     Check ((State) -eq $old) 'nothing changes while the game is open'
@@ -68,7 +69,7 @@ try {
     $rng = [Random]::new(5); $between = 0
     foreach ($i in 1..8) {
         $script:at = Join-Path $temp "tanks cut $i"; Copy-Item $base $script:at -Recurse; $script:at = (Resolve-Path $script:at).Path
-        $p = Start-Process "$script:at/update/new/$exe" @('--headless', '--', '--put-in-place') -PassThru
+        $p = Run "$script:at/update/new/$exe" @('--headless', '--', '--put-in-place')
         # Half of them while the files are copied, and half while they change places, which takes only a moment.
         $sign = if ($i % 2) { 'old' } else { 'swapping' }; $since = [Diagnostics.Stopwatch]::StartNew()
         while (-not (Test-Path "$script:at/update/$sign") -and $since.Elapsed.TotalSeconds -lt 60) { }
