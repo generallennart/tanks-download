@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Tanks">
+    <title>Tanks</title>
+    <meta name="claude:search" content="A toy tank game for one player with 100 missions, played with two thumbs on a phone held sideways. The left thumb drives, the right one taps or pulls to shoot, and a button lays mines. A top-down game with wooden blocks and shells that bounce off walls.">
+    <!-- Start the big downloads before godot.js even runs; the dotnet.* files
+         are otherwise only discovered mid-boot. -->
+    <script>
+        // Opt-in: fetch the .gz siblings the 2dog publish writes (engine, pack
+        // and _framework binaries) and inflate them in the page. For hosts that
+        // serve everything uncompressed. Publishing with
+        // TwoDogWebPrecompressKeepOriginals=false switches it on in the app
+        // bundle. A host that already content-encodes would compress them a
+        // second time.
+        const TWODOG_PCK_GZ = true;
+        // The folder of this version, named by tools/build_web.sh after what is in it. So a new version never meets
+        // files of an old one that the phone still remembers, and an unchanged one isn't loaded twice.
+        const AT = 'v4c0b78c8c4/';
+        // The hints must name the files the engine fetches, or both download.
+        const twodogGz = TWODOG_PCK_GZ && typeof DecompressionStream !== 'undefined';
+        for (const file of ['godot.wasm', 'godot.pck']) {
+            const hint = document.createElement('link');
+            hint.rel = 'preload';
+            hint.as = 'fetch';
+            hint.crossOrigin = 'anonymous';
+            hint.href = AT + (twodogGz ? file + '.gz' : file);
+            document.head.appendChild(hint);
+        }
+    </script>
+    <link rel="modulepreload" href="v4c0b78c8c4/framework/dotnet.js">
+    <link rel="modulepreload" href="v4c0b78c8c4/framework/dotnet.boot.js">
+    <link rel="modulepreload" href="v4c0b78c8c4/framework/dotnet.runtime.js">
+    <link rel="modulepreload" href="v4c0b78c8c4/framework/dotnet.native.js">
+    <style>
+        html,
+        body,
+        #canvas {
+            margin: 0;
+            padding: 0;
+            border: 0;
+        }
+
+        body {
+            color: #26304a;
+            background-color: #f5f2ea;
+            overflow: hidden;
+            touch-action: none;
+        }
+
+        #canvas {
+            display: block;
+        }
+
+        #canvas:focus {
+            outline: none;
+        }
+
+        /* Painted above #status (which JavaScript would otherwise remove) so
+           the message is visible when scripts are disabled. */
+        noscript {
+            position: absolute;
+            inset: 0;
+            z-index: 2;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background-color: #f5f2ea;
+            font-family: 'Noto Sans', 'Droid Sans', Arial, sans-serif;
+        }
+
+        #status {
+            position: absolute;
+            inset: 0;
+            background-color: #f5f2ea;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            gap: 1.5rem;
+        }
+
+        #status-splash {
+            font: 800 clamp(48px, 16vmin, 120px) system-ui, sans-serif;
+            animation: status-splash-pulse 2.4s ease-in-out infinite;
+        }
+
+        @keyframes status-splash-pulse {
+
+            0%,
+            100% {
+                opacity: 1;
+            }
+
+            50% {
+                opacity: .55;
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            #status-splash {
+                animation: none;
+            }
+        }
+
+        #status-bar {
+            position: relative;
+            width: min(60%, 320px);
+            height: 6px;
+            border-radius: 3px;
+            overflow: hidden;
+            background-color: #dcd6c8;
+            display: none;
+        }
+
+        /* Kept for screen readers, which announce an indeterminate progress as busy. */
+        #status-progress {
+            position: absolute;
+            inset: 0;
+            opacity: 0;
+        }
+
+        /* Engine startup blocks the page for seconds, freezing a native progress bar;
+           a transform animation runs on the compositor and keeps moving. */
+        #status-bar::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            width: 30%;
+            background-color: #e4572e;
+            animation: status-busy 1.2s ease-in-out infinite;
+        }
+
+        @keyframes status-busy {
+            from {
+                transform: translateX(-100%);
+            }
+
+            to {
+                transform: translateX(340%);
+            }
+        }
+
+        #status-notice {
+            background-color: #5b3943;
+            border-radius: 0.5rem;
+            border: 1px solid #9b3943;
+            color: #e0e0e0;
+            font-family: 'Noto Sans', 'Droid Sans', Arial, sans-serif;
+            line-height: 1.3;
+            margin: 0 2rem;
+            overflow: hidden;
+            padding: 1rem;
+            text-align: center;
+            /* Failure notices carry meaningful newlines (missing-feature lists). */
+            white-space: pre-line;
+            z-index: 1;
+            display: none;
+        }
+    
+        /* The first tap: browsers allow sound and the whole screen only after one. */
+        #ask {
+            position: fixed;
+            inset: 0;
+            z-index: 3;
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            gap: 1.5rem;
+            background-color: rgb(245 242 234 / .92);
+            color: #26304a;
+            font: 700 1.4rem system-ui, sans-serif;
+        }
+
+        #turn {
+            display: none;
+        }
+
+        @media (orientation: portrait) {
+            #turn {
+                display: block;
+            }
+        }
+
+        #type {
+            position: fixed;
+            inset: 0;
+            z-index: 4;
+            display: none;
+            flex-wrap: wrap;
+            justify-content: center;
+            align-content: flex-start;
+            align-items: center;
+            gap: .8rem;
+            padding: 1.2rem;
+            background-color: rgb(245 242 234 / .95);
+            color: #26304a;
+            font: 700 1.2rem system-ui, sans-serif;
+        }
+
+        #type label {
+            flex-basis: 100%;
+            text-align: center;
+        }
+
+        #type input {
+            width: min(24rem, 60vw);
+            padding: .7rem 1rem;
+            border: 2px solid #26304a;
+            border-radius: 12px;
+            font: inherit;
+            user-select: text;
+            -webkit-user-select: text;
+        }
+
+        #type button {
+            border: 0;
+            border-radius: 12px;
+            padding: .8rem 1.6rem;
+            background-color: #e4572e;
+            color: white;
+            font: inherit;
+        }
+
+        #play {
+            border: 0;
+            border-radius: 14px;
+            padding: 1rem 4rem;
+            background-color: #e4572e;
+            box-shadow: 0 4px 0 #b23f1d;
+            color: white;
+            font: 800 1.8rem system-ui, sans-serif;
+        }
+
+        /* The engine's own field for typing. It takes the focus again and again, so nothing could be written in the form below. */
+        .ime { display: none !important; }
+    </style>
+</head>
+
+<body>
+    <canvas id="canvas">
+        Your browser does not support the canvas tag.
+    </canvas>
+
+    <noscript>
+        Your browser does not support JavaScript.
+    </noscript>
+
+    <div id="ask">
+        <div id="turn">Turn your phone sideways</div>
+        <button id="play" type="button">Play</button>
+    </div>
+
+    <div id="status">
+        <div id="status-splash">Tanks</div>
+        <div id="status-bar"><progress id="status-progress" aria-label="Loading progress"></progress></div>
+        <div id="status-notice" role="alert"></div>
+    </div>
+
+    <!-- For a text that the player types: the keyboard of a phone only comes for a field of the page itself. -->
+    <form id="type">
+        <label id="type-what" for="type-text"></label>
+        <input id="type-text" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button type="submit">OK</button>
+    </form>
+
+    <script>
+        // Channels to games on computers, for PageSocket.cs. Nothing is in between: the page writes the computer's answer itself.
+        globalThis.tanksLines = {
+            all: new Map(),
+            next: 1,
+            open(answer) {
+                const id = this.next++, line = { waiting: [], begun: performance.now(), dead: false };
+                this.all.set(id, line);
+                const pc = line.pc = new RTCPeerConnection();
+                const channel = line.channel = pc.createDataChannel('tanks', { negotiated: true, id: 0, ordered: false, maxRetransmits: 0 });
+                channel.binaryType = 'arraybuffer';
+                // Whatever waits longer than that is of no use any more.
+                channel.onmessage = e => { line.waiting.push(new Uint8Array(e.data)); if (line.waiting.length > 500) line.waiting.shift(); };
+                channel.onclose = () => { line.dead = true; };
+                pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed' || pc.connectionState === 'closed') line.dead = true; };
+                (async () => {
+                    await pc.setLocalDescription(await pc.createOffer());
+                    await pc.setRemoteDescription({ type: 'answer', sdp: answer });
+                })().catch(e => { console.error(e); line.dead = true; });
+                return id;
+            },
+            send(id, view) {
+                const line = this.all.get(id);
+                if (!line || line.dead || line.channel.readyState !== 'open' && performance.now() - line.begun > 12000) return false;
+                if (line.channel.readyState === 'open' && line.channel.bufferedAmount < 60000) line.channel.send(view.slice());
+                return true;
+            },
+            take(id, view) {
+                const data = this.all.get(id)?.waiting.shift();
+                if (!data) return -1;
+                view.set(data);
+                return data.length;
+            },
+            close(id) {
+                const line = this.all.get(id);
+                this.all.delete(id);
+                line?.pc.close();
+            },
+        };
+        // While the page asks for a text, nothing else may take the focus.
+        const focus = HTMLElement.prototype.focus;
+        HTMLElement.prototype.focus = function (...how) {
+            if (this.id === 'type-text' || document.getElementById('type').style.display !== 'flex') focus.apply(this, how);
+        };
+
+        globalThis.tanksType = {
+            done: null,
+            ask(what, text, most) {
+                const form = document.getElementById('type'), field = document.getElementById('type-text');
+                document.getElementById('type-what').textContent = what;
+                field.value = text;
+                field.maxLength = most > 0 ? most : 500;
+                this.done = null;
+                form.style.display = 'flex';
+                field.focus();
+                form.onsubmit = e => {
+                    e.preventDefault();
+                    this.done = field.value;
+                    field.blur();
+                    form.style.display = 'none';
+                    document.getElementById('canvas').focus();
+                };
+            },
+            // With a sign in front, because an empty text is an answer too.
+            take() {
+                const text = this.done;
+                this.done = null;
+                return text === null ? '' : '=' + text;
+            },
+        };
+    </script>
+    <script src="v4c0b78c8c4/godot.js"></script>
+    <script>
+        const GODOT_CONFIG = {
+            'args': [],
+            'canvasResizePolicy': 2,
+            'ensureCrossOriginIsolationHeaders': false,
+            'executable': AT + 'godot',
+            'experimentalVK': false,
+            'focusCanvas': true,
+            'gdextensionLibs': []
+        };
+        const GODOT_THREADS_ENABLED = false;
+
+        (function () {
+            performance.mark('2dog:boot');
+
+            const statusOverlay = document.getElementById('status');
+            const statusBar = document.getElementById('status-bar');
+            const statusNotice = document.getElementById('status-notice');
+
+            let initializing = true;
+            let statusMode = '';
+
+            function setStatusMode(mode) {
+                if (statusMode === mode || !initializing) {
+                    return;
+                }
+                if (mode === 'hidden') {
+                    statusOverlay.remove();
+                    initializing = false;
+                    return;
+                }
+                statusBar.style.display = mode === 'progress' ? 'block' : 'none';
+                statusNotice.style.display = mode === 'notice' ? 'block' : 'none';
+                statusMode = mode;
+            }
+
+            function askForTap() {
+                const ask = document.getElementById('ask');
+                ask.style.display = 'flex';
+                document.getElementById('play').addEventListener('click', async () => {
+                    ask.remove();
+                    document.getElementById('canvas').focus();
+                    // An iPhone knows neither, and plays in the page as it is.
+                    try {
+                        await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+                        await screen.orientation.lock('landscape');
+                    } catch { }
+                });
+            }
+
+            function displayFailureNotice(err) {
+                console.error(err);
+                statusNotice.textContent = typeof err?.message === 'string' ? err.message : String(err);
+                setStatusMode('notice');
+                initializing = false;
+            }
+
+            let downloadsDone = false;
+
+            function reportProgress(current, total) {
+                if (!downloadsDone && total > 0 && current >= total) {
+                    downloadsDone = true;
+                    performance.mark('2dog:downloads-done');
+                }
+            }
+
+            // The gz pack path re-points this at a merged reporter.
+            let engineProgress = reportProgress;
+
+            function startWithGzPack(fileSizes, makeEngine) {
+                // A rejected probe (network error, service worker failure)
+                // falls back to the uncompressed pack exactly like a 404.
+                return fetch(AT + 'godot.pck.gz').catch(() => null).then((response) => {
+                    if (!response || !response.ok || !response.body) {
+                        console.warn('2dog: godot.pck.gz unavailable, falling back to godot.pck');
+                        return makeEngine('').startGame({});
+                    }
+                    const engine = makeEngine('.gz');
+                    // The engine only downloads the wasm here; this page fetches
+                    // and inflates the pack, merging both into one download
+                    // timing (compressed pack bytes against its Content-Length).
+                    let pckLoaded = 0;
+                    let wasmLoaded = 0;
+                    let wasmTotal = fileSizes['godot.wasm'] || 0;
+                    const pckTotal = Number(response.headers.get('Content-Length')) || 0;
+                    const report = () => reportProgress(wasmLoaded + pckLoaded,
+                        wasmTotal > 0 && pckTotal > 0 ? wasmTotal + pckTotal : 0);
+                    engineProgress = (current, total) => {
+                        wasmLoaded = current;
+                        if (total > 0) wasmTotal = total;
+                        report();
+                    };
+                    const counted = new TransformStream({
+                        transform(chunk, controller) {
+                            pckLoaded += chunk.byteLength;
+                            report();
+                            controller.enqueue(chunk);
+                        },
+                    });
+                    const pack = new Response(
+                        response.body.pipeThrough(counted).pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+                    return Promise.all([
+                        engine.init(GODOT_CONFIG['executable']),
+                        pack.then((buffer) => engine.preloadFile(buffer, 'godot.pck')),
+                    ]).then(() => engine.start({ 'args': ['--main-pack', 'godot.pck'].concat(GODOT_CONFIG['args']) }));
+                });
+            }
+
+            function reportTimings() {
+                performance.mark('2dog:first-frame');
+                const total = performance.measure('2dog:total', '2dog:boot', '2dog:first-frame').duration;
+                let text = '2dog: first frame ' + Math.round(total) + ' ms after boot';
+                if (downloadsDone) {
+                    const tail = performance.measure('2dog:tail', '2dog:downloads-done', '2dog:first-frame').duration;
+                    text += ' (' + Math.round(total - tail) + ' ms downloading, ' + Math.round(tail) + ' ms starting)';
+                }
+                console.log(text);
+                // Detail table on demand (?2dog-timing). transferSize reads 0
+                // for memory-cache hits - measure with caching disabled.
+                if (!new URLSearchParams(location.search).has('2dog-timing')) {
+                    return;
+                }
+                const rows = performance.getEntriesByType('resource')
+                    .filter((entry) => entry.transferSize > 100000)
+                    .sort((a, b) => b.transferSize - a.transferSize)
+                    .map((entry) => ({
+                        file: entry.name.replace(/.*\//, ''),
+                        'wire kB': Math.round(entry.transferSize / 1000),
+                        ms: Math.round(entry.duration),
+                    }));
+                if (rows.length) console.table(rows);
+            }
+
+            const missing = Engine.getMissingFeatures({
+                threads: GODOT_THREADS_ENABLED,
+                renderingDriver: GODOT_CONFIG['renderingDriver'],
+            });
+
+            if (missing.length !== 0) {
+                const missingMsg = 'Error\nThe following features required to run Godot projects on the Web are missing:\n';
+                displayFailureNotice(missingMsg + missing.join('\n'));
+                return;
+            }
+
+            // Exact sizes written by the publish split the first-frame timing
+            // into downloading and starting (Content-Length is the compressed
+            // size on hosts that gzip, so headers lie).
+            fetch(AT + 'twodog.sizes.json')
+                .then((response) => (response.ok ? response.json() : {}))
+                .catch(() => ({}))
+                .then((fileSizes) => {
+                    // The suffix decides which files the engine fetches, so
+                    // the Engine is only constructed after the pack probe has
+                    // picked a path - a '.gz'-configured engine in the
+                    // fallback would re-request the sibling that just 404'd.
+                    const makeEngine = (suffix) => {
+                        GODOT_CONFIG['fileSizes'] = fileSizes;
+                        GODOT_CONFIG['onProgress'] = (current, total) => engineProgress(current, total);
+                        // Newer engines also inflate .gz siblings themselves
+                        // (godot.wasm.gz included); older ones ignore this key.
+                        GODOT_CONFIG['precompressedSuffix'] = suffix;
+                        return new Engine(GODOT_CONFIG);
+                    };
+                    setStatusMode('progress');
+                    const started = twodogGz
+                        ? startWithGzPack(fileSizes, makeEngine)
+                        : makeEngine('').startGame({});
+                    return started.then(() => {
+                        reportTimings();
+                        setStatusMode('hidden');
+                        askForTap();
+                    }, displayFailureNotice);
+                })
+                .catch(displayFailureNotice);
+        }());
+    </script>
+</body>
+
+</html>
