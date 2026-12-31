@@ -1,0 +1,28 @@
+# On the branch "check" of the public repository, where Windows machines are free. Anybody can read what it prints and
+# take the files, so nothing private may be in it.
+name: Paint check
+on:
+  push:
+    branches: [check]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        run: |
+          if (-not (Test-Path game.zip)) { curl.exe -sSL --fail -o game.zip https://github.com/generallennart/tanks-download/raw/main/Tanks.zip }
+          Expand-Archive game.zip game
+          ./windows_paint_check.ps1 game results
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: results, path: results }
+      - if: always()
+        shell: pwsh
+        run: |
+          Get-Content results/log.txt | Where-Object { $_ -notmatch 'RUNNING|SLOW|focus' }
+          # Small pictures as text, for whoever cannot fetch the files.
+          Get-ChildItem results/*.jpg | ForEach-Object { "PICTURE $($_.Name)"; [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)) -replace '.{4000}', "`$0`n"; "END $($_.Name)" }
