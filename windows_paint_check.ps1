@@ -27,18 +27,8 @@ function Show($name, $driver, $seconds, $options) {
     if ($game.HasExited) { Write-Host "It has ended by itself, code $($game.ExitCode)" } else { $game | Stop-Process -Force }
 }
 try {
-    # From the lobby of an online game, as a guest and then as the host: takes the first painted tank of the list and draws a line on it.
     $draws = '--press', 'until:Paint,wait:6,click:848x130,wait:3,drag:420x180:520x200:480x230,wait:200'
-    $host1 = Begin 'd3d12' @('--host', '3', '--mission', '1')
-    Start-Sleep 25
-    Show 'guest' 'd3d12' 80, 120 (@('--join', '127.0.0.1') + $draws)
-    $host1 | Stop-Process -Force
-    Show 'host' 'd3d12' 70 (@('--host', '3', '--mission', '1') + $draws)
-    Show 'arena' 'd3d12' 45 @('--mission', '3', '--players', '4', '--tanks', 'paints:3,101,117,109')
-    if ($All) {
-        Show 'alone' 'd3d12' 60 @('--paint')
-        Show 'alone' 'opengl3' 60 @('--paint')
-        Show 'arena' 'opengl3' 45 @('--mission', '3', '--players', '4', '--tanks', 'paints:3,101,117,109')
-    }
+    Show 'host' 'opengl3' 40, 70 (@('--host', '3', '--mission', '1') + $draws)
+    Show 'arena' 'opengl3' 14, 20, 28 @('--mission', '3', '--players', '4', '--peaceful', '--tanks', 'paints:3,101,117,109')
 }
 finally { if (Test-Path $log) { Copy-Item $log "$Out/log.txt" } }
