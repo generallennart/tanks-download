@@ -16,6 +16,8 @@ jobs:
         run: |
           if (-not (Test-Path game.zip)) { curl.exe -sSL --fail -o game.zip https://github.com/generallennart/tanks-download/raw/main/Tanks.zip }
           Expand-Archive game.zip game
+          # What is newer than the public version goes over it.
+          if (Test-Path newer.zip) { Expand-Archive newer.zip (Get-ChildItem game -Recurse -Filter Tanks.exe | Select-Object -First 1).DirectoryName -Force }
           ./windows_paint_check.ps1 game results
       - if: always()
         uses: actions/upload-artifact@v4

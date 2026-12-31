@@ -1,7 +1,7 @@
 # Shows on a real Windows, which draws through Direct3D 12, what painted tanks look like:
 #   windows_paint_check.ps1 <folder of the exported program> <empty folder for the results>
 # Runs with PowerShell 7. The pictures have to be looked at: the page for painting, and an arena with painted tanks.
-param([string]$From, [string]$Out, [switch]$All)
+param([string]$From, [string]$Out)
 $ErrorActionPreference = 'Stop'
 $null = New-Item -ItemType Directory -Force $Out; $Out = (Resolve-Path $Out).Path
 $From = (Get-ChildItem $From -Recurse -Filter Tanks.exe | Select-Object -First 1).DirectoryName
@@ -27,8 +27,17 @@ function Show($name, $driver, $seconds, $options) {
     if ($game.HasExited) { Write-Host "It has ended by itself, code $($game.ExitCode)" } else { $game | Stop-Process -Force }
 }
 try {
+    # From the lobby of an online game: takes the first painted tank of the list and draws a line on it.
+    $lobby = '--host', '3', '--mission', '1'
     $draws = '--press', 'until:Paint,wait:6,click:848x130,wait:3,drag:420x180:520x200:480x230,wait:200'
-    Show 'host' 'opengl3' 40, 70 (@('--host', '3', '--mission', '1') + $draws)
-    Show 'arena' 'opengl3' 14, 20, 28 @('--mission', '3', '--players', '4', '--peaceful', '--tanks', 'paints:3,101,117,109')
+    $arena = '--mission', '3', '--players', '4', '--peaceful', '--tanks', 'paints:3,101,117,109'
+    $host1 = Begin 'd3d12' $lobby
+    Start-Sleep 20
+    Show 'guest' 'd3d12' 75 (@('--join', '127.0.0.1') + $draws)
+    $host1 | Stop-Process -Force
+    Show 'host' 'opengl3' 80 ($lobby + $draws)
+    foreach ($driver in 'd3d12', 'opengl3') { Show 'arena' $driver 26, 34 $arena }
+    # As if the graphics card left the paint out.
+    Show 'refused' 'd3d12' 60 ($lobby + $draws + @('--refused', 'all'))
 }
 finally { if (Test-Path $log) { Copy-Item $log "$Out/log.txt" } }
