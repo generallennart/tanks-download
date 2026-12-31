@@ -1,7 +1,7 @@
 # Shows on a real Windows, which draws through Direct3D 12, what painted tanks look like:
 #   windows_paint_check.ps1 <folder of the exported program> <empty folder for the results>
 # Runs with PowerShell 7. The pictures have to be looked at: the page for painting, and an arena with painted tanks.
-param([string]$From, [string]$Out)
+param([string]$From, [string]$Out, [switch]$All)
 $ErrorActionPreference = 'Stop'
 $null = New-Item -ItemType Directory -Force $Out; $Out = (Resolve-Path $Out).Path
 $From = (Get-ChildItem $From -Recurse -Filter Tanks.exe | Select-Object -First 1).DirectoryName
@@ -16,16 +16,29 @@ function Picture($name) {
     $picture.Save("$Out/$name.jpg", $jpeg, $quality)
 }
 # The machine has no graphics card and draws about one picture a second.
+function Begin($driver, $options) {
+    Start-Process "$From/Tanks.exe" (@('--rendering-driver', $driver, '--rendering-method', $(if ($driver -eq 'opengl3') { 'gl_compatibility' } else { 'mobile' }), '--resolution', '960x540', '--position', '20,40', '--', '--sparse') + $options) -WorkingDirectory $From -PassThru
+}
 function Show($name, $driver, $seconds, $options) {
     Write-Host "$name with $driver"
-    $game = Start-Process "$From/Tanks.exe" (@('--rendering-driver', $driver, '--rendering-method', $(if ($driver -eq 'opengl3') { 'gl_compatibility' } else { 'mobile' }), '--resolution', '960x540', '--position', '20,40', '--', '--sparse') + $options) -WorkingDirectory $From -PassThru
+    $game = Begin $driver $options
     $last = 0
     foreach ($s in $seconds) { Start-Sleep ($s - $last); $last = $s; Picture "$name-$driver-$s" }
     if ($game.HasExited) { Write-Host "It has ended by itself, code $($game.ExitCode)" } else { $game | Stop-Process -Force }
 }
 try {
-    Show 'paint' 'd3d12' 60, 90 @('--paint', '--tanks', 'paints:3')
-    Show 'arena' 'd3d12' 60, 90 @('--mission', '3', '--players', '4', '--tanks', 'paints:3,101,117,9')
-    Show 'paint' 'opengl3' 60 @('--paint', '--tanks', 'paints:3')
+    # From the lobby of an online game, as a guest and then as the host: takes the first painted tank of the list and draws a line on it.
+    $draws = '--press', 'until:Paint,wait:6,click:848x130,wait:3,drag:420x180:520x200:480x230,wait:200'
+    $host1 = Begin 'd3d12' @('--host', '3', '--mission', '1')
+    Start-Sleep 25
+    Show 'guest' 'd3d12' 80, 120 (@('--join', '127.0.0.1') + $draws)
+    $host1 | Stop-Process -Force
+    Show 'host' 'd3d12' 70 (@('--host', '3', '--mission', '1') + $draws)
+    Show 'arena' 'd3d12' 45 @('--mission', '3', '--players', '4', '--tanks', 'paints:3,101,117,109')
+    if ($All) {
+        Show 'alone' 'd3d12' 60 @('--paint')
+        Show 'alone' 'opengl3' 60 @('--paint')
+        Show 'arena' 'opengl3' 45 @('--mission', '3', '--players', '4', '--tanks', 'paints:3,101,117,109')
+    }
 }
 finally { if (Test-Path $log) { Copy-Item $log "$Out/log.txt" } }
